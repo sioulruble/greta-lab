@@ -15,7 +15,7 @@ projets/
 
 ```
 uv sync
-cp .env.example .env      # then fill in the keys
+# create .env with DEEPGRAM_API_KEY=... and GROQ_API_KEY=...
 ```
 
 On Windows, Silero VAD (onnxruntime) needs a recent

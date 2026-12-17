@@ -1,4 +1,7 @@
 .env
+.env.example
+.python-version
+CLAUDE.md
 .venv/
 sessions/
 __pycache__/
