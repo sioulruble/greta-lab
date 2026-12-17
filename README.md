@@ -15,7 +15,7 @@ projets/
 
 ```
 uv sync
-# create .env with DEEPGRAM_API_KEY=... and GROQ_API_KEY=...
+# create .env with DEEPGRAM_API_KEY=..., GROQ_API_KEY=... (and MISTRAL_API_KEY=... for Mistral)
 ```
 
 On Windows, Silero VAD (onnxruntime) needs a recent

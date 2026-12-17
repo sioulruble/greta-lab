@@ -1,0 +1,3 @@
+stt:   { provider: deepgram, language: fr }
+llm:   { provider: groq, model: llama-3.3-70b-versatile, system_prompt: prompts/camille.md }
+greta: { host: localhost, port: 61613 }
