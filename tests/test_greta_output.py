@@ -19,7 +19,7 @@ from pipecat.tests.utils import SleepFrame, run_test
 
 from greta_lab.greta.output import GretaOutput
 
-SPEECH_S = 0.05
+SPEECH_S = 0.2
 
 
 class FakeGreta:
