@@ -13,8 +13,10 @@ from pipecat.transports.local.audio import (
 )
 from pipecat.workers.runner import WorkerRunner
 
+from greta_lab.clock import Clock
 from greta_lab.config import Config
 from greta_lab.greta.output import GretaOutput
+from greta_lab.observers.session_log import SessionLog, new_session_dir
 from greta_lab.registry import build
 
 
@@ -36,6 +38,10 @@ async def run(config: Config) -> None:
                 aggregators.assistant(),
             ]
         )
+        log = SessionLog(new_session_dir(), config, Clock())
         runner = WorkerRunner()
-        await runner.add_workers(PipelineWorker(pipeline))
-        await runner.run()
+        await runner.add_workers(PipelineWorker(pipeline, observers=[log]))
+        try:
+            await runner.run()
+        finally:
+            log.close()

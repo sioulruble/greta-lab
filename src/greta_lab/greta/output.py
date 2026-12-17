@@ -1,4 +1,6 @@
 import asyncio
+from dataclasses import dataclass
+from typing import Literal
 
 from greta_client import GretaClient, SpeechEvent, new_request_id
 from loguru import logger
@@ -13,6 +15,7 @@ from pipecat.frames.frames import (
     LLMFullResponseStartFrame,
     LLMTextFrame,
     StartFrame,
+    SystemFrame,
     TextFrame,
 )
 from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
@@ -21,6 +24,17 @@ from pipecat.utils.text.simple_text_aggregator import SimpleTextAggregator
 from greta_lab.greta.fml import to_fml
 
 SENTENCE_TIMEOUT = 60.0
+
+
+@dataclass
+class GretaSpeechFrame(SystemFrame):
+    """What Greta did with a sentence, for the session log."""
+
+    request_id: str
+    sentence: str
+    state: Literal["sent", "start", "end", "stopped"]
+    t_greta: float | None = None
+
 
 # Frames that must reach the context aggregator in order with the spoken text.
 ORDERED = (LLMFullResponseStartFrame, LLMFullResponseEndFrame, EndFrame)
@@ -86,9 +100,11 @@ class GretaOutput(FrameProcessor):
     async def _say(self, sentence: str) -> None:
         request_id = new_request_id()
         self._sentences[request_id] = sentence
+        await self._report(request_id, "sent")
         await self._greta.speak(to_fml(sentence), request_id)
         try:
-            await self._greta.wait(request_id, SENTENCE_TIMEOUT)
+            event = await self._greta.wait(request_id, SENTENCE_TIMEOUT)
+            await self._report(request_id, event.type, event.t)
         except TimeoutError:
             logger.warning(f"{self}: no end from Greta for {sentence!r}")
         self._sentences.pop(request_id, None)
@@ -96,6 +112,7 @@ class GretaOutput(FrameProcessor):
     async def _on_speech_start(self, event: SpeechEvent) -> None:
         if sentence := self._sentences.get(event.request_id):
             await self._set_speaking(True)
+            await self._report(event.request_id, "start", event.t)
             await self.push_frame(TextFrame(sentence))
 
     async def _stop(self) -> None:
@@ -103,9 +120,19 @@ class GretaOutput(FrameProcessor):
             await self.cancel_task(self._sender)
             self._sender = None
         self._queue = asyncio.Queue()
+        for request_id in list(self._sentences):
+            await self._report(request_id, "stopped")
         self._sentences.clear()
         await self._aggregator.reset()
         await self._greta.stop()
+
+    async def _report(
+        self, request_id: str, state: str, t_greta: float | None = None
+    ) -> None:
+        frame = GretaSpeechFrame(
+            request_id, self._sentences[request_id], state, t_greta
+        )
+        await self.push_frame(frame)
 
     async def _set_speaking(self, speaking: bool) -> None:
         if speaking != self._speaking:
