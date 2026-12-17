@@ -1,10 +1,11 @@
 import argparse
+import asyncio
 from pathlib import Path
 
 from dotenv import load_dotenv
 
 from greta_lab.config import ConfigError, load_config
-from greta_lab.registry import build
+from greta_lab.pipeline import run
 
 
 def main() -> None:
@@ -13,11 +14,9 @@ def main() -> None:
     args = parser.parse_args()
     load_dotenv()
     try:
-        config = load_config(args.config)
-        stt, llm = build("stt", config.stt), build("llm", config.llm)
-    except ConfigError as e:
+        asyncio.run(run(load_config(args.config)))
+    except (ConfigError, ConnectionError) as e:
         raise SystemExit(f"error: {e}") from None
-    print(f"built {stt} and {llm}")
 
 
 if __name__ == "__main__":
