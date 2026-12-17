@@ -2,12 +2,14 @@ import asyncio
 
 from greta_client import SpeechEvent
 from pipecat.frames.frames import (
+    InterruptionFrame,
     LLMFullResponseEndFrame,
     LLMFullResponseStartFrame,
     LLMTextFrame,
 )
+from pipecat.tests.utils import SleepFrame
 
-SPEECH_S = 0.2
+SPEECH_S = 0.5
 
 
 class FakeGreta:
@@ -44,9 +46,19 @@ class FakeGreta:
         return []
 
 
-def response(*chunks: str) -> list:
-    return [
-        LLMFullResponseStartFrame(),
-        *(LLMTextFrame(c) for c in chunks),
-        LLMFullResponseEndFrame(),
-    ]
+FAST = 0.05  # between chunks: the whole reply comes before REPLY_WAIT
+SLOW = 0.4  # longer than REPLY_WAIT: the first sentence goes alone
+
+
+def response(*chunks: str, gap: float = FAST, end: bool = True) -> list:
+    """An LLM reply streamed chunk by chunk, as a real LLM does."""
+    streamed = [f for c in chunks for f in (LLMTextFrame(c), SleepFrame(gap))]
+    end_frame = [LLMFullResponseEndFrame()] if end else []
+    return [LLMFullResponseStartFrame(), *streamed, *end_frame]
+
+
+def interrupted_slow_reply() -> list:
+    """The user cuts in while the first sentence of a slow reply is spoken."""
+    chunks = ("Il fait beau. ", "Le ciel est bleu. ", "On sort ?")
+    streamed = response(*chunks, gap=SLOW, end=False)[:-1]
+    return [*streamed, SleepFrame(FAST), InterruptionFrame()]

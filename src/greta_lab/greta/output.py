@@ -1,4 +1,6 @@
 import asyncio
+import contextlib
+from collections import deque
 from dataclasses import dataclass
 from typing import Literal
 
@@ -24,6 +26,10 @@ from pipecat.utils.text.simple_text_aggregator import SimpleTextAggregator
 from greta_lab.greta.fml import to_fml
 
 SENTENCE_TIMEOUT = 60.0
+# How long the first sentence waits for the rest of the reply: Groq writes a
+# whole reply in well under this, and each extra FML costs a pause of 0.4-0.8 s
+# while Greta prepares it (docs/greta-behaviour.md).
+REPLY_WAIT = 0.3
 
 
 @dataclass
@@ -41,11 +47,14 @@ ORDERED = (LLMFullResponseStartFrame, LLMFullResponseEndFrame, EndFrame)
 
 
 class GretaOutput(FrameProcessor):
-    """Speaks the LLM text with Greta, one sentence at a time.
+    """Speaks the LLM reply with Greta, in as few FML as possible.
 
     Greta plays FML that overlap instead of queueing them, so the queue is kept
-    here. Each sentence goes downstream as a TextFrame when Greta starts saying
-    it: after an interruption, the context only holds what was started.
+    here, and each FML costs a pause while Greta prepares it. The first sentence
+    waits up to REPLY_WAIT for the rest of the reply; whatever arrives while an
+    FML is spoken goes together in the next one. Each FML goes downstream as a
+    TextFrame when Greta starts saying it: after an interruption, the context
+    only holds what was started.
     """
 
     def __init__(self, greta: GretaClient, language: str, **kwargs) -> None:
@@ -53,7 +62,10 @@ class GretaOutput(FrameProcessor):
         self._greta = greta
         self._aggregator = SimpleTextAggregator()
         self._aggregator.set_language(language)
-        self._queue: asyncio.Queue[str | Frame] = asyncio.Queue()
+        self._items: deque[str | Frame] = deque()
+        self._ready = asyncio.Event()
+        self._reply_done = asyncio.Event()
+        self._reply_done.set()
         self._sentences: dict[str, str] = {}
         self._sender: asyncio.Task | None = None
         self._speaking = False
@@ -66,13 +78,17 @@ class GretaOutput(FrameProcessor):
             self._sender = self.create_task(self._send_loop())
         elif isinstance(frame, LLMTextFrame):
             async for sentence in self._aggregator.aggregate(frame.text):
-                self._queue.put_nowait(sentence.text)
+                self._put(sentence.text)
+        elif isinstance(frame, LLMFullResponseStartFrame):
+            self._reply_done.clear()
+            self._put(frame)
         elif isinstance(frame, LLMFullResponseEndFrame):
             if (rest := await self._aggregator.flush()) and rest.text.strip():
-                self._queue.put_nowait(rest.text.strip())
-            self._queue.put_nowait(frame)
+                self._put(rest.text.strip())
+            self._put(frame)
+            self._reply_done.set()
         elif isinstance(frame, ORDERED):
-            self._queue.put_nowait(frame)
+            self._put(frame)
         elif isinstance(frame, InterruptionFrame):
             await self._stop()
             await self.push_frame(frame, direction)
@@ -84,12 +100,28 @@ class GretaOutput(FrameProcessor):
         else:
             await self.push_frame(frame, direction)
 
+    def _put(self, item: str | Frame) -> None:
+        self._items.append(item)
+        self._ready.set()
+
+    async def _next_item(self) -> str | Frame:
+        while not self._items:
+            self._ready.clear()
+            await self._ready.wait()
+        item = self._items.popleft()
+        if isinstance(item, str):
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(self._reply_done.wait(), REPLY_WAIT)
+        while isinstance(item, str) and self._items and isinstance(self._items[0], str):
+            item += " " + self._items.popleft()
+        return item
+
     async def _send_loop(self) -> None:
         while True:
-            item = await self._queue.get()
+            item = await self._next_item()
             if isinstance(item, str):
                 await self._say(item)
-                if not self._queue.empty():
+                if self._items:
                     continue
             await self._set_speaking(False)
             if isinstance(item, Frame):
@@ -119,7 +151,8 @@ class GretaOutput(FrameProcessor):
         if self._sender:
             await self.cancel_task(self._sender)
             self._sender = None
-        self._queue = asyncio.Queue()
+        self._items.clear()
+        self._reply_done.set()
         for request_id in list(self._sentences):
             await self._report(request_id, "stopped")
         self._sentences.clear()
