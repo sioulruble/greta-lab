@@ -44,17 +44,16 @@ def user_turn(text: str) -> list:
 
 
 async def test_log_reconstructs_the_conversation(tmp_path: Path) -> None:
-    frames = [*user_turn("Bonjour Camille."), *response("Bonjour. Ça va ?")]
+    frames = [*user_turn("Bonjour Camille."), *response("Bonjour. ", "Ça va ?")]
     directory = await run_session(tmp_path, frames)
     events = read_events(directory / "events.jsonl")
 
-    assert [e.kind for e in events][:6] == [
+    assert [e.kind for e in events][:5] == [
         "config_loaded",
         "user_speech_started",
         "transcript",
         "transcript",
         "user_speech_stopped",
-        "llm_response",
     ]
     assert [e.text for e in events if e.kind == "transcript" and e.final] == [
         "Bonjour Camille."
@@ -62,12 +61,9 @@ async def test_log_reconstructs_the_conversation(tmp_path: Path) -> None:
     assert [e.text for e in events if e.kind == "llm_response"] == ["Bonjour. Ça va ?"]
     speech = [(e.state, e.text) for e in events if e.kind == "agent_speech"]
     assert speech == [
-        ("sent", "Bonjour."),
-        ("start", "Bonjour."),
-        ("end", "Bonjour."),
-        ("sent", "Ça va ?"),
-        ("start", "Ça va ?"),
-        ("end", "Ça va ?"),
+        ("sent", "Bonjour. Ça va ?"),
+        ("start", "Bonjour. Ça va ?"),
+        ("end", "Bonjour. Ça va ?"),
     ]
     times = [e.t for e in events]
     assert times == sorted(times)
@@ -85,7 +81,7 @@ async def test_interruption_only_when_camille_speaks(tmp_path: Path) -> None:
 
 async def test_log_records_the_interruption(tmp_path: Path) -> None:
     frames = [
-        *response("Un. Deux. Trois."),
+        *response("Il fait beau. ", "Le ciel est bleu. ", "On sort ?"),
         SleepFrame(SPEECH_S / 2),
         InterruptionFrame(),
         SleepFrame(SPEECH_S),

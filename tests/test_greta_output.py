@@ -1,8 +1,7 @@
-from fake_greta import SPEECH_S, FakeGreta, response
+from fake_greta import SLOW, SPEECH_S, FakeGreta, interrupted_slow_reply, response
 from pipecat.frames.frames import (
     BotStartedSpeakingFrame,
     BotStoppedSpeakingFrame,
-    InterruptionFrame,
     LLMFullResponseEndFrame,
     LLMFullResponseStartFrame,
     TextFrame,
@@ -21,26 +20,39 @@ def without_reports(frames: list) -> list:
     return [f for f in frames if type(f) is not GretaSpeechFrame]
 
 
-async def test_sentences_in_order_one_at_a_time() -> None:
+async def test_fast_reply_goes_in_one_fml() -> None:
     greta = FakeGreta()
     down, _ = await run_test(
         GretaOutput(greta, language="fr"),
-        frames_to_send=response("Bonjour. Je m'appelle", " Camille. Et vous ?"),
+        frames_to_send=response(
+            "Bonjour à vous. ", "Je m'appelle", " Camille. Ça va ?"
+        ),
         expected_up_frames=[BotStartedSpeakingFrame, BotStoppedSpeakingFrame],
     )
     assert [type(f) for f in without_reports(down)] == [
         LLMFullResponseStartFrame,
         BotStartedSpeakingFrame,
         TextFrame,
-        TextFrame,
-        TextFrame,
         BotStoppedSpeakingFrame,
         LLMFullResponseEndFrame,
     ]
     states = [f.state for f in down if type(f) is GretaSpeechFrame]
-    assert states == ["sent", "start", "end"] * 3
+    assert states == ["sent", "start", "end"]
     texts = [f.text for f in down if type(f) is TextFrame]
-    assert texts == ["Bonjour.", "Je m'appelle Camille.", "Et vous ?"]
+    assert texts == ["Bonjour à vous. Je m'appelle Camille. Ça va ?"]
+    assert len(greta.spoken) == 1
+
+
+async def test_slow_reply_first_sentence_alone_then_the_rest() -> None:
+    greta = FakeGreta()
+    down, _ = await run_test(
+        GretaOutput(greta, language="fr"),
+        frames_to_send=response(
+            "Bonjour à vous. ", "Je m'appelle", " Camille. Ça va ?", gap=SLOW
+        ),
+    )
+    texts = [f.text for f in down if type(f) is TextFrame]
+    assert texts == ["Bonjour à vous.", "Je m'appelle Camille. Ça va ?"]
     assert all(text in fml for text, fml in zip(texts, greta.spoken, strict=True))
 
 
@@ -48,16 +60,11 @@ async def test_interruption_stops_greta_and_clears_queue() -> None:
     greta = FakeGreta()
     down, _ = await run_test(
         GretaOutput(greta, language="fr"),
-        frames_to_send=[
-            *response("Un. Deux. Trois. Quatre."),
-            SleepFrame(SPEECH_S / 2),
-            InterruptionFrame(),
-            SleepFrame(SPEECH_S * 4),
-        ],
+        frames_to_send=[*interrupted_slow_reply(), SleepFrame(SPEECH_S * 2)],
     )
     assert greta.stops == 1
     assert len(greta.spoken) == 1
-    assert [f.text for f in down if type(f) is TextFrame] == ["Un."]
+    assert [f.text for f in down if type(f) is TextFrame] == ["Il fait beau."]
     assert type(without_reports(down)[-1]) is BotStoppedSpeakingFrame
     states = [f.state for f in down if type(f) is GretaSpeechFrame]
     assert states == ["sent", "start", "stopped"]
@@ -81,10 +88,5 @@ async def test_context_holds_the_reply() -> None:
 
 
 async def test_context_holds_only_started_sentences_after_interruption() -> None:
-    frames = [
-        *response("Un. Deux. Trois."),
-        SleepFrame(SPEECH_S * 1.5),
-        InterruptionFrame(),
-        SleepFrame(SPEECH_S),
-    ]
-    assert await assistant_messages(frames) == ["Un. Deux."]
+    frames = [*interrupted_slow_reply(), SleepFrame(SPEECH_S)]
+    assert await assistant_messages(frames) == ["Il fait beau."]
