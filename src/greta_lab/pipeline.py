@@ -16,11 +16,12 @@ from pipecat.workers.runner import WorkerRunner
 from greta_lab.clock import Clock
 from greta_lab.config import Config
 from greta_lab.greta.output import GretaOutput
+from greta_lab.observers.rerun_view import spawn_view
 from greta_lab.observers.session_log import SessionLog, new_session_dir
 from greta_lab.registry import build
 
 
-async def run(config: Config) -> None:
+async def run(config: Config, rerun: bool = False) -> None:
     stt, llm = build("stt", config.stt), build("llm", config.llm)
     transport = LocalAudioTransport(LocalAudioTransportParams(audio_in_enabled=True))
     aggregators = LLMContextAggregatorPair(
@@ -38,7 +39,9 @@ async def run(config: Config) -> None:
                 aggregators.assistant(),
             ]
         )
-        log = SessionLog(new_session_dir(), config, Clock())
+        directory = new_session_dir()
+        view = spawn_view(directory.name) if rerun else None
+        log = SessionLog(directory, config, Clock(), view.log if view else None)
         runner = WorkerRunner()
         await runner.add_workers(PipelineWorker(pipeline, observers=[log]))
         try:

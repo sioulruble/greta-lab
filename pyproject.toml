@@ -13,10 +13,12 @@ dependencies = [
     "pydantic>=2.14.4",
     "python-dotenv>=1.2.4",
     "pyyaml>=6.0.5",
+    "rerun-sdk>=0.47.0",
 ]
 
 [project.scripts]
 greta-lab = "greta_lab.__main__:main"
+greta-lab-view = "greta_lab.observers.rerun_view:main"
 
 [build-system]
 requires = ["uv_build>=0.13.14,<0.14.0"]

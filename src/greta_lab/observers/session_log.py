@@ -1,5 +1,6 @@
 import json
 import platform
+from collections.abc import Callable
 from datetime import datetime
 from importlib.metadata import version
 from pathlib import Path
@@ -41,9 +42,16 @@ def new_session_dir(root: Path = Path("sessions")) -> Path:
 class SessionLog(BaseObserver):
     """Turns pipeline frames into our events, one JSON line each."""
 
-    def __init__(self, directory: Path, config: Config, clock: Clock) -> None:
+    def __init__(
+        self,
+        directory: Path,
+        config: Config,
+        clock: Clock,
+        on_event: Callable[[Event], None] | None = None,
+    ) -> None:
         super().__init__(observe_every_push=False)
         self._clock = clock
+        self._on_event = on_event
         self._response: list[str] = []
         self._t_first_text = 0.0
         self._sentences_in_greta = 0
@@ -114,6 +122,8 @@ class SessionLog(BaseObserver):
     def _write(self, event: Event) -> None:
         self._file.write(event.model_dump_json() + "\n")
         self._file.flush()
+        if self._on_event:
+            self._on_event(event)
 
     def close(self) -> None:
         self._file.close()

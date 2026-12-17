@@ -1,3 +1,4 @@
+import sys
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
@@ -61,3 +62,10 @@ _any_event = TypeAdapter(AnyEvent)
 def read_events(path: Path) -> list[AnyEvent]:
     lines = path.read_text(encoding="utf-8").splitlines()
     return [_any_event.validate_json(line) for line in lines if line]
+
+
+def latest_session(root: Path = Path("sessions")) -> Path:
+    sessions = sorted(p for p in root.glob("*") if (p / "events.jsonl").exists())
+    if not sessions:
+        sys.exit(f"no session in {root}/")
+    return sessions[-1]
