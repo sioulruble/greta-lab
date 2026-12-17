@@ -20,3 +20,15 @@ uv sync
 
 On Windows, Silero VAD (onnxruntime) needs a recent
 [Visual C++ Redistributable](https://aka.ms/vs/17/release/vc_redist.x64.exe) (14.40 or later).
+
+## Run
+
+Start Greta with ActiveMQ (`run minimal-visual-activemq` in `greta`, Unity in Play mode), then:
+
+```
+uv run greta-lab configs/minimal.yaml
+```
+
+Use a headset: Greta plays the audio outside Python, so there is no echo cancellation.
+The conversation history only holds the sentences Greta started saying: after an interruption,
+a sentence cut in the middle is kept whole (Greta reports only the start and end of a sentence).
